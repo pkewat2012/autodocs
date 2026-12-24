@@ -7,3 +7,4 @@ Every AutoDocs tool meets these rules before it is offered to the model.
 4. **Stay inside the workspace.** A path outside the allowed folder is refused.
 5. **Every call gets its result,** all in one message, with its call's id.
 6. **Name the failure honestly.** Returning `-1` or an empty value is acceptable for throwaway tools only.
+The three repository tools (`read_diff`, `open_file`, `write_docstring`) are checked against this list.

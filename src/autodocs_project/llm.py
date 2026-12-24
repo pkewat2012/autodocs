@@ -1,22 +1,18 @@
 """The model interface: every model call goes through ModelClient, so providers can be swapped."""
 
-import os
+
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-load_dotenv()
+from pydantic import BaseModel
 
-API_KEY = os.environ["GEMINI_API_KEY"]
-MODEL_NAME = "gemini-3.5-flash-lite"
+from config import API_KEY, MODEL_NAME, PRICES_USD_PER_MILLION
 
-PRICES_USD_PER_MILLION = {
-    "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
-    "gemini-3.6-flash": {"input": 0.75, "output": 3.75},
-}
+
+
 
 
 @dataclass
@@ -69,9 +65,14 @@ def cost_usd(model: str, usage: Usage) -> float:
 class ModelClient(Protocol):
     model: str
 
-    def reply(self, system: str, history: list[Message], tools: list) -> ModelReply: ...
+    def reply(
+        self, system: str, history: list[Message], tools: list,
+        output_schema: type[BaseModel] | None = None,
+    ) -> ModelReply:
+        ...
 
-    def count_tokens(self, history: list[Message]) -> int: ...
+    def count_tokens(self, history: list[Message]) -> int:
+        ...
 
 
 class GeminiClient:
@@ -116,13 +117,19 @@ class GeminiClient:
         ]
         return [types.Tool(function_declarations=declarations)]
 
-    def reply(self, system: str, history: list[Message], tools: list) -> ModelReply:
+    def reply(
+        self, system: str, history: list[Message], tools: list,
+        output_schema: type[BaseModel] | None = None,
+    ) -> ModelReply:
         config = types.GenerateContentConfig(
             system_instruction=system,
             tools=self.to_tools(tools),
             # Our loop runs the tools, not the SDK.
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
+        if output_schema is not None:
+            config.response_mime_type = "application/json"
+            config.response_schema = output_schema
         response = self.client.models.generate_content(
             model=self.model, contents=self.to_contents(history), config=config
         )

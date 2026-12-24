@@ -1,0 +1,125 @@
+{
+  "branch": "feat/review-moderation",
+  "base": "main",
+  "model": "gemini-3.5-flash-lite",
+  "finished_at": "2026-12-24T16:00:41+00:00",
+  "stop_reason": "done",
+  "steps": 2,
+  "tool_calls": 1,
+  "usage": {
+    "input_tokens": 5618,
+    "output_tokens": 754
+  },
+  "cost_usd": 0.00357,
+  "changed": {
+    "functions": [
+      "shoplite/api/reviews.py::flag_review",
+      "shoplite/api/reviews.py::list_hidden_reviews",
+      "shoplite/services/reviews.py::review_query",
+      "shoplite/services/reviews.py::rating_summary",
+      "shoplite/services/reviews.py::flag_review",
+      "shoplite/services/reviews.py::hidden_review_query",
+      "shoplite/services/reviews.py::score_review_text"
+    ],
+    "unparseable": []
+  },
+  "writeup": {
+    "title": "feat(reviews): add customer review flagging and admin hidden review moderation",
+    "summary": "This branch introduces a review moderation workflow allowing customers to flag inappropriate reviews and admins to review hidden ones. Reviews automatically become hidden once they receive three flags. A database migration adds the review_flags table and review status column.",
+    "changes": [
+      "Added a ReviewFlag model and review status column via Alembic migration 0004.",
+      "Added POST /reviews/<id>/fn for customers to flag reviews (with reason validation, self-flag check, and duplicate flag prevention).",
+      "Added GET /reviews/hidden endpoint for admins to list hidden reviews.",
+      "Updated public review queries and rating summaries to exclude hidden reviews."
+    ],
+    "functions": [
+      {
+        "path": "shoplite/api/reviews.py",
+        "function": "flag_review",
+        "what_it_does": "Flags a review by ID with a given reason and returns its updated status and flag count.",
+        "docstring_updated": false,
+        "body": "implemented"
+      },
+      {
+        "path": "shoplite/api/reviews.py",
+        "function": "list_hidden_reviews",
+        "what_it_does": "Lists paginated reviews hidden by flags for authenticated administrators.",
+        "docstring_updated": false,
+        "body": "implemented"
+      },
+      {
+        "path": "shoplite/services/reviews.py",
+        "function": "review_query",
+        "what_it_does": "Returns a database query for published reviews of a product ordered by newest first.",
+        "docstring_updated": false,
+        "body": "implemented"
+      },
+      {
+        "path": "shoplite/services/reviews.py",
+        "function": "rating_summary",
+        "what_it_does": "Calculates the average rating and review count for published reviews of a product.",
+        "docstring_updated": false,
+        "body": "implemented"
+      },
+      {
+        "path": "shoplite/services/reviews.py",
+        "function": "flag_review",
+        "what_it_does": "Records a user flag on a review and hides the review if the total flags reach the threshold.",
+        "docstring_updated": false,
+        "body": "implemented"
+      },
+      {
+        "path": "shoplite/services/reviews.py",
+        "function": "hidden_review_query",
+        "what_it_does": "Returns a database query for hidden reviews ordered by ID.",
+        "docstring_updated": false,
+        "body": "implemented"
+      },
+      {
+        "path": "shoplite/services/reviews.py",
+        "function": "score_review_text",
+        "what_it_does": "Placeholder function for scoring review text using a moderation model.",
+        "docstring_updated": false,
+        "body": "empty"
+      }
+    ],
+    "release_note": "Customers can flag reviews (POST /reviews/<id>/flag). Three flags hide a review; admins list hidden reviews at GET /reviews/hidden.",
+    "could_not_determine": []
+  },
+  "docstrings": {
+    "shoplite/api/reviews.py::flag_review": {
+      "status": "unchanged",
+      "docstring": "Flag a review: {\"reason\": \"spam\"}."
+    },
+    "shoplite/api/reviews.py::list_hidden_reviews": {
+      "status": "unchanged",
+      "docstring": "List reviews hidden by flags (admins only)."
+    },
+    "shoplite/services/reviews.py::review_query": {
+      "status": "unchanged",
+      "docstring": "Reviews for a product, newest first."
+    },
+    "shoplite/services/reviews.py::rating_summary": {
+      "status": "unchanged",
+      "docstring": "Average rating and review count."
+    },
+    "shoplite/services/reviews.py::flag_review": {
+      "status": "unchanged",
+      "docstring": "Record a flag; the third flag hides the review."
+    },
+    "shoplite/services/reviews.py::hidden_review_query": {
+      "status": "unchanged",
+      "docstring": "Hidden reviews, oldest first."
+    },
+    "shoplite/services/reviews.py::score_review_text": {
+      "status": "unchanged",
+      "docstring": ""
+    }
+  },
+  "docstring_patch": "",
+  "trace": [
+    "step 1 \u00b7 read_diff({}) \u2192 {'result': 'diff --git a/CHANGELOG.md b/CHANGELOG.md\\nindex 08226a9..3\u2026",
+    "step 1 \u00b7 1 tool call(s) \u00b7 566 in / 10 out",
+    "step 2 \u00b7 final answer \u00b7 5,052 in / 744 out"
+  ]
+}

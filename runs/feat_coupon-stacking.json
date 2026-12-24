@@ -1,0 +1,90 @@
+{
+  "branch": "feat/coupon-stacking",
+  "base": "main",
+  "model": "gemini-3.5-flash-lite",
+  "finished_at": "2026-12-24T16:00:15+00:00",
+  "stop_reason": "done",
+  "steps": 2,
+  "tool_calls": 1,
+  "usage": {
+    "input_tokens": 3591,
+    "output_tokens": 577
+  },
+  "cost_usd": 0.00252,
+  "changed": {
+    "functions": [
+      "shoplite/services/coupons.py::kind_already_applied",
+      "shoplite/services/coupons.py::apply_coupon",
+      "shoplite/services/pricing.py::quote_cart",
+      "shoplite/services/pricing.py::stack_discounts"
+    ],
+    "unparseable": []
+  },
+  "writeup": {
+    "title": "feat(coupons): allow stacking one percent and one flat coupon per order",
+    "summary": "This branch permits orders to use up to two coupons simultaneously: at most one percent coupon and one flat coupon. Percent coupons are applied to the full subtotal first, and flat coupons are then applied against the remaining amount. Duplicate coupon kinds in the same order are rejected.",
+    "changes": [
+      "Increased MAX_COUPONS_PER_ORDER to 2 and added validation to ensure at most one percent and one flat coupon can be applied.",
+      "Added a helper function kind_already_applied to check existing cart coupons by kind.",
+      "Introduced stack_discounts to apply percent coupons first and flat coupons to the remaining balance.",
+      "Updated pricing quote_cart to use stack_discounts.",
+      "Added and updated test coverage for coupon stacking, order of discounts, bounds, and redemptions."
+    ],
+    "functions": [
+      {
+        "path": "shoplite/services/coupons.py",
+        "function": "kind_already_applied",
+        "what_it_does": "Returns True if the cart already contains a coupon of the specified kind.",
+        "docstring_updated": false,
+        "body": "implemented"
+      },
+      {
+        "path": "shoplite/services/coupons.py",
+        "function": "apply_coupon",
+        "what_it_does": "Attaches a coupon to the user's cart after validating it is not already applied, the coupon limit and kind restrictions are respected, and it is redeemable.",
+        "docstring_updated": false,
+        "body": "implemented"
+      },
+      {
+        "path": "shoplite/services/pricing.py",
+        "function": "quote_cart",
+        "what_it_does": "Calculates the cart pricing quote using stacked discounts and shipping rates.",
+        "docstring_updated": false,
+        "body": "implemented"
+      },
+      {
+        "path": "shoplite/services/pricing.py",
+        "function": "stack_discounts",
+        "what_it_does": "Applies percent coupons first and then flat ones to the remaining subtotal.",
+        "docstring_updated": false,
+        "body": "implemented"
+      }
+    ],
+    "release_note": "Orders can use two coupons: one percent and one flat. Percent coupons apply first.",
+    "could_not_determine": []
+  },
+  "docstrings": {
+    "shoplite/services/coupons.py::kind_already_applied": {
+      "status": "unchanged",
+      "docstring": "True if the cart already has a coupon of this kind."
+    },
+    "shoplite/services/coupons.py::apply_coupon": {
+      "status": "unchanged",
+      "docstring": "Attach a coupon to the user's cart after checking it."
+    },
+    "shoplite/services/pricing.py::quote_cart": {
+      "status": "unchanged",
+      "docstring": "Work out what this cart costs right now."
+    },
+    "shoplite/services/pricing.py::stack_discounts": {
+      "status": "unchanged",
+      "docstring": "Apply percent coupons first, then flat ones to what is left."
+    }
+  },
+  "docstring_patch": "",
+  "trace": [
+    "step 1 \u00b7 read_diff({}) \u2192 {'result': 'diff --git a/CHANGELOG.md b/CHANGELOG.md\\nindex 08226a9..2\u2026",
+    "step 1 \u00b7 1 tool call(s) \u00b7 566 in / 10 out",
+    "step 2 \u00b7 final answer \u00b7 3,025 in / 567 out"
+  ]
+}
