@@ -101,18 +101,18 @@ class GeminiClient:
 
 if __name__ == "__main__":
     client: ModelClient = GeminiClient(API_KEY, MODEL_NAME)
-    system = "Answer in at most ten words."
-    messages = [{"role": "user", "text": "What is a pull request?"}]
-    total = Usage()
 
-    for follow_up in ["Who usually reviews it?", None]:
-        print("Counted:", client.count_tokens(messages))
-        answer = client.reply(system, messages)
-        print("Gemini:", answer.text)
-        total.add(answer.usage)
-        messages.append({"role": "model", "text": answer.text})
-        if follow_up:
-            messages.append({"role": "user", "text": follow_up})
+    diff = open("coupon-stacking.diff").read()
+    prompt = (
+        "Write a one-paragraph pull request description for branch "
+        "feat/coupon-stacking. It must cite the branch's Jira ticket."
+        f"\n\n{diff}"
+    )
 
-    print("Total usage:", total)
-    print(f"Total cost: ${cost_usd(client.model, total):.6f}")
+    reply = client.reply(
+        "You are an expert Pull Request (PR) writer.",
+        [{"role": "user", "text": prompt}],
+    )
+    print(reply.text)
+    print("\nToken usage:", reply.usage)
+    print(f"Cost: ${cost_usd(client.model, reply.usage):.6f}")
