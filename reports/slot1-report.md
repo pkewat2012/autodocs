@@ -1,3 +1,6 @@
-step  1 ·  2,525 in · $0.00090 so far · ANSWER: This pull request implements coupon stacking for orders, allow
-done at step 1 · $0.00090
-answer: ANSWER: This pull request implements coupon stacking for orders, allowing customers to use a maximum of two coupons per order (specifically one percent coupon and one flat coupon), where percent coupons are applied first to the full subtotal and flat coupons apply to the remainder. No ticket is referenced.
+
+| Session | Goal | Steps | Input | Output | Cost (USD) | Stop |
+|---|---|---|---|---|---|---|
+| S2 | Line counts for app/* and sample.csv | 3 | 876 | 124 | 0.00057 | done |
+| S2 | Two counts, both results sent | 2 | 502 | - | 0.00031 | done |
+| S2 | Same, one result lost | 3 | 792 | - | 0.00045 | done |
