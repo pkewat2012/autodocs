@@ -1,7 +1,7 @@
 """The output contract: the fields AutoDocs must return, checked by pydantic."""
 
 from pydantic import BaseModel, Field
-
+from typing import Literal
 
 class FunctionNote(BaseModel):
     """What one changed function does, as read from its code."""
@@ -10,7 +10,12 @@ class FunctionNote(BaseModel):
     function: str = Field(description="Function name, or Class.method.")
     what_it_does: str = Field(description="One sentence, only from code you read.")
     docstring_updated: bool = Field(description="True if you called write_docstring for it.")
-
+    body: Literal["implemented", "empty", "not read"] = Field(
+        description=(
+            "'empty' if the body is only ..., pass or a TODO; 'not read' if you did not "
+            "open it. Describe behaviour only when 'implemented'."
+        )
+    )
 
 class Writeup(BaseModel):
     """The pull request write-up for one branch."""
