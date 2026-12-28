@@ -10,3 +10,6 @@ wheels/
 .venv
 .env
 shoplite/.work/
+
+shoplite/
+.work/
