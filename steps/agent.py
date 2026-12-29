@@ -77,7 +77,7 @@ def run_agent(client: ModelClient, goal: str, tools: list[Tool],
         for call in reply.tool_calls:
             outcome = run_tool(tools_by_name, call.name, call.args)
             tool_calls += 1
-            tool_errors += "error"
+            tool_errors += "error" in outcome
             note(f"step {step} · {call.name}({short(call.args, 60)}) → {short(outcome, 70)}")
             results.append({"id": call.id, "name": call.name, "result": outcome})
         history.append(Message(role="tool", tool_results=results))
