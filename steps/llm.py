@@ -5,13 +5,16 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 from pydantic import BaseModel
 
-from config import API_KEY, MODEL_NAME, PRICES_USD_PER_MILLION
-
-
+from config import (
+    API_KEY, MAX_OUTPUT_TOKENS, MAX_RATE_LIMIT_WAIT_S, MODEL_NAME, PRICES_USD_PER_MILLION,
+    REQUEST_TIMEOUT_S, RETRY_ATTEMPTS, RETRY_STATUS_CODES,
+)
+import time
+import httpx2
 
 
 
@@ -74,6 +77,33 @@ class ModelClient(Protocol):
     def count_tokens(self, history: list[Message]) -> int:
         ...
 
+class ModelError(Exception):
+    """The model call failed in a way the agent cannot fix."""
+
+class BadRequest(ModelError): """400: our request is wrong."""
+class AuthError(ModelError): """401/403: bad key."""
+class QuotaExceeded(ModelError): """429 that will not reset soon."""
+class ModelUnavailable(ModelError): """5xx after the retries."""
+class ModelTimeout(ModelError): """No answer in time."""
+
+class RateLimited(ModelError):
+    """429 that resets soon."""
+    retry_after: float = 0
+
+
+def classify_429(exc: errors.ClientError) -> ModelError:
+    details = (exc.details or {}).get("error", {}).get("details", [])
+    delay_s, per_day = None, False
+    for item in details:
+        if item.get("@type", "").endswith("RetryInfo"):
+            delay_s = float(item.get("retryDelay", "0s").rstrip("s") or 0)
+        for violation in item.get("violations", []):
+            per_day = per_day or "PerDay" in violation.get("quotaId", "")
+    if per_day or delay_s is None or delay_s > MAX_RATE_LIMIT_WAIT_S:
+        return QuotaExceeded(f"429, quota used up: {exc.message}")
+    error = RateLimited(f"429, rate limit: retry in {delay_s:.0f} s")
+    error.retry_after = delay_s
+    return error
 
 class GeminiClient:
     """ModelClient for Google's Gemini API."""
@@ -82,7 +112,14 @@ class GeminiClient:
         if model not in PRICES_USD_PER_MILLION:
             raise ValueError(f"no price recorded for {model}")
         self.model = model
-        self.client = genai.Client(api_key=api_key)
+        retry = types.HttpRetryOptions(
+            attempts=RETRY_ATTEMPTS, initial_delay=2.0, max_delay=20.0,
+            http_status_codes=RETRY_STATUS_CODES,
+        )
+        self.client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_S * 1000, retry_options=retry),
+        )
 
     def to_contents(self, history: list[Message]) -> list[types.Content]:
         contents = []
@@ -130,9 +167,28 @@ class GeminiClient:
         if output_schema is not None:
             config.response_mime_type = "application/json"
             config.response_schema = output_schema
-        response = self.client.models.generate_content(
-            model=self.model, contents=self.to_contents(history), config=config
-        )
+            config.max_output_tokens = MAX_OUTPUT_TOKENS
+        contents = self.to_contents(history)
+        for attempt in range(3):
+            try:
+                response = self.client.models.generate_content(
+                    model=self.model, contents=contents, config=config
+                )
+                break
+            except errors.ClientError as exc:
+                if exc.code == 429:
+                    error = classify_429(exc)
+                    if isinstance(error, RateLimited) and attempt < 2:
+                        time.sleep(error.retry_after)
+                        continue
+                    raise error from exc
+                if exc.code in (401, 403):
+                    raise AuthError(f"key refused: {exc.message}") from exc
+                raise BadRequest(f"request rejected: {exc.message}") from exc
+            except errors.ServerError as exc:
+                raise ModelUnavailable(f"server error ({exc.code}): {exc.message}") from exc
+            except httpx2.TimeoutException as exc:
+                raise ModelTimeout("no answer in time") from exc
         content = response.candidates[0].content
         parts = content.parts or []
         calls = [
