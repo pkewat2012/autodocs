@@ -7,7 +7,7 @@ import stat
 import subprocess
 from pathlib import Path
 
-from tools import Tool
+from tools import Tool, ToolError
 
 MAX_DIFF_CHARS = 60_000
 MAX_LINES_PER_READ = 300
@@ -103,7 +103,7 @@ def make_repo_tools(workspace: Workspace) -> list[Tool]:
         Use it to read code the diff calls but does not show."""
         full = workspace.resolve(path)
         if full is None:
-            return f"error: {path} is not a file in this repository"
+            raise ToolError(f"{path} is not a file in this repository")
         lines = full.read_text(encoding="utf-8").splitlines()
         start = max(start_line, 1)
         end = min(end_line, start + MAX_LINES_PER_READ - 1, len(lines))
@@ -114,10 +114,10 @@ def make_repo_tools(workspace: Workspace) -> list[Tool]:
         """Replace or add a function's docstring in a file changed on this branch ('Class.method').
         Pass one or two plain sentences; only when the docstring is missing or wrong."""
         if path not in workspace.changed_files():
-            return f"error: {path} is not changed on this branch; only changed files are edited"
+            raise ToolError(f"{path} is not changed on this branch")
         full = workspace.resolve(path)
         if full is None:
-            return f"error: {path} is not a file in this repository"
+            raise ToolError(f"{path} is not a file in this repository")
         source = full.read_text(encoding="utf-8")
         try:
             tree = ast.parse(source)

@@ -19,6 +19,8 @@ Rules:
   functions with no body (`...` or `pass`), and files that do not parse.
 - Copy names, paths and URLs exactly as they appear in the code.
 - Ask for several tools at once when they do not depend on each other.
+- A tool result marked "error" is information. Try another way once; if it fails again,
+  record it in could_not_determine and carry on. Do not repeat a failing call.
 You are done when every changed function is in `functions` and every field is filled."""
 
 
@@ -32,6 +34,7 @@ class RunResult:
     usage: Usage
     cost_usd: float
     tool_calls: int = 0
+    tool_errors: int = 0
     trace: list[str] = field(default_factory=list)
 
 
@@ -47,6 +50,7 @@ def run_agent(client: ModelClient, goal: str, tools: list[Tool],
     history = [Message(role="user", text=goal)]
     tools_by_name = {tool.name: tool for tool in tools}
     usage, trace, tool_calls = Usage(), [], 0
+    tool_errors = 0
 
     def note(line: str) -> None:
         trace.append(line)
@@ -54,7 +58,7 @@ def run_agent(client: ModelClient, goal: str, tools: list[Tool],
 
     def result(writeup, reason: str, step: int) -> RunResult:
         return RunResult(writeup, reason, step, usage, cost_usd(client.model, usage),
-                         tool_calls, trace)
+                         tool_calls,tool_errors, trace)
 
     for step in range(1, max_steps + 1):
         reply = client.reply(SYSTEM_PROMPT, history, tools, output_schema)
@@ -73,6 +77,7 @@ def run_agent(client: ModelClient, goal: str, tools: list[Tool],
         for call in reply.tool_calls:
             outcome = run_tool(tools_by_name, call.name, call.args)
             tool_calls += 1
+            tool_errors += "error"
             note(f"step {step} · {call.name}({short(call.args, 60)}) → {short(outcome, 70)}")
             results.append({"id": call.id, "name": call.name, "result": outcome})
         history.append(Message(role="tool", tool_results=results))
