@@ -8,8 +8,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 API_KEY = os.environ.get("GEMINI_API_KEY", "")
-#MODEL_NAME = "gemini-3.5-flash-lite"
-MODEL_NAME = "gemini-3.6-flash"
+MODEL_NAME = "gemini-3.5-flash-lite"
+
 
 PRICES_USD_PER_MILLION = {
     "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
