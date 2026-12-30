@@ -5,10 +5,13 @@ import json
 import logging
 import subprocess
 import sys
+import os
+from tools import FailureInjector
+
 from datetime import UTC, datetime
 from pathlib import Path
 
-from agent import run_agent
+from agent import Limits, run_agent
 from config import (
     API_KEY, MODEL_NAME, PRICES_USD_PER_MILLION, RUNS_DIR, SHOPLITE_REPO, WORK_ROOT,
 )
@@ -31,6 +34,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--base", default="main")
     parser.add_argument("--max-steps", type=int, default=12)
     parser.add_argument("--out", default=str(RUNS_DIR))
+    parser.add_argument("--budget-tokens", type=int, default=60_000)
+    parser.add_argument("--max-seconds", type=float, default=300)
     return parser.parse_args(argv)
 
 
@@ -41,7 +46,8 @@ def validate(args: argparse.Namespace, api_key: str, model: str) -> None:
     if model not in PRICES_USD_PER_MILLION:
         raise InputError(f"no price recorded for {model}")
     if args.max_steps < 1:
-        raise InputError("--max-steps must be at least 1")
+        if args.budget_tokens < 1_000 or args.max_seconds < 10:
+           raise InputError("limits too small: tokens >= 1,000, seconds >= 10")
     repo = Path(args.repo)
     if not (repo / ".git").exists():
         raise InputError(f"{repo} is not a git repository")
@@ -81,7 +87,9 @@ def main(argv: list[str] | None = None) -> int:
     client = GeminiClient(API_KEY, MODEL_NAME)
     goal = GOAL.format(branch=args.branch, base=args.base)
     print(f"AutoDocs · {args.branch} vs {args.base} · {MODEL_NAME} · cap {args.max_steps} steps")
-    run = run_agent(client, goal, make_repo_tools(workspace), Writeup, args.max_steps)
+    limits = Limits(args.max_steps, args.budget_tokens, args.max_seconds)
+    failures = FailureInjector(os.environ.get("AUTODOCS_FAIL_TOOL_CALLS", ""))
+    run = run_agent(client, goal, make_repo_tools(workspace), Writeup, limits, failures)
 
     changed = workspace.changed_functions()
     corrections = []
@@ -93,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     record = {
         "branch": args.branch, "base": args.base, "model": MODEL_NAME,
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "stop_reason": run.stop_reason, "steps": run.steps, "tool_calls": run.tool_calls,"tool_errors": run.tool_errors,
+        "stop_reason": run.stop_reason, "steps": run.steps, "tool_calls": run.tool_calls,"tool_errors": run.tool_errors,"limits": vars(limits),
         "usage": vars(run.usage), "cost_usd": round(run.cost_usd, 6),
         "changed": changed,
         "corrections": corrections,

@@ -3,18 +3,28 @@
 import argparse
 import json
 import logging
+import subprocess
 import sys
+import os
+from tools import FailureInjector
+
 from datetime import UTC, datetime
 from pathlib import Path
 
-from agent import run_agent
-from config import API_KEY, MODEL_NAME, RUNS_DIR, SHOPLITE_REPO, WORK_ROOT
+from agent import Limits, run_agent
+from config import (
+    API_KEY, MODEL_NAME, PRICES_USD_PER_MILLION, RUNS_DIR, SHOPLITE_REPO, WORK_ROOT,
+)
 from llm import GeminiClient
 from repo_tools import Workspace, make_repo_tools
-from writeup import Writeup
+from writeup import Writeup, correct_against_facts
 
 GOAL = ("Document the branch '{branch}' (compared with '{base}'): write the pull request "
         "write-up and fix any missing or wrong docstrings of the functions it changes.")
+
+
+class InputError(Exception):
+    """The run would fail before it starts."""
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -24,7 +34,31 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--base", default="main")
     parser.add_argument("--max-steps", type=int, default=12)
     parser.add_argument("--out", default=str(RUNS_DIR))
+    parser.add_argument("--budget-tokens", type=int, default=60_000)
+    parser.add_argument("--max-seconds", type=float, default=300)
     return parser.parse_args(argv)
+
+
+def validate(args: argparse.Namespace, api_key: str, model: str) -> None:
+    """Raise InputError if this run cannot succeed."""
+    if not api_key:
+        raise InputError("GEMINI_API_KEY is not set (put it in .env)")
+    if model not in PRICES_USD_PER_MILLION:
+        raise InputError(f"no price recorded for {model}")
+    if args.max_steps < 1:
+        if args.budget_tokens < 1_000 or args.max_seconds < 10:
+           raise InputError("limits too small: tokens >= 1,000, seconds >= 10")
+    repo = Path(args.repo)
+    if not (repo / ".git").exists():
+        raise InputError(f"{repo} is not a git repository")
+    for ref in (args.branch, args.base):
+        found = subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref],
+                               cwd=repo, capture_output=True)
+        if found.returncode != 0:
+            raise InputError(f"branch '{ref}' does not exist in {repo}")
+    diff = subprocess.run(["git", "diff", "--quiet", f"{args.base}...{args.branch}"], cwd=repo)
+    if diff.returncode == 0:
+        raise InputError(f"'{args.branch}' has no changes compared with '{args.base}'")
 
 
 def to_markdown(branch: str, writeup: Writeup) -> str:
@@ -43,22 +77,34 @@ def to_markdown(branch: str, writeup: Writeup) -> str:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     logging.getLogger("google_genai.types").setLevel(logging.ERROR)
-    if not API_KEY:
-        print("GEMINI_API_KEY is not set (put it in .env)", file=sys.stderr)
+    try:
+        validate(args, API_KEY, MODEL_NAME)
+    except InputError as exc:
+        print(f"Not started: {exc}", file=sys.stderr)
         return 2
     safe_name = args.branch.replace("/", "_")
     workspace = Workspace(args.repo, args.branch, args.base, WORK_ROOT / safe_name)
     client = GeminiClient(API_KEY, MODEL_NAME)
     goal = GOAL.format(branch=args.branch, base=args.base)
     print(f"AutoDocs · {args.branch} vs {args.base} · {MODEL_NAME} · cap {args.max_steps} steps")
-    run = run_agent(client, goal, make_repo_tools(workspace), Writeup, args.max_steps)
+    limits = Limits(args.max_steps, args.budget_tokens, args.max_seconds)
+    failures = FailureInjector(os.environ.get("AUTODOCS_FAIL_TOOL_CALLS", ""))
+    run = run_agent(client, goal, make_repo_tools(workspace), Writeup, limits, failures)
+
+    changed = workspace.changed_functions()
+    corrections = []
+    if run.writeup:
+        corrections = correct_against_facts(run.writeup, changed["unparseable"])
+    for line in corrections:
+        print(f"corrected: {line}")
 
     record = {
         "branch": args.branch, "base": args.base, "model": MODEL_NAME,
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "stop_reason": run.stop_reason, "steps": run.steps, "tool_calls": run.tool_calls,
+        "stop_reason": run.stop_reason, "steps": run.steps, "tool_calls": run.tool_calls,"tool_errors": run.tool_errors,"limits": vars(limits),
         "usage": vars(run.usage), "cost_usd": round(run.cost_usd, 6),
-        "changed": workspace.changed_functions(),
+        "changed": changed,
+        "corrections": corrections,
         "writeup": run.writeup.model_dump() if run.writeup else None,
         "docstrings": workspace.docstring_status(),
         "docstring_patch": workspace.docstring_patch(), "trace": run.trace,
@@ -68,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     (out / f"{safe_name}.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     if run.writeup:
         (out / f"{safe_name}.md").write_text(to_markdown(args.branch, run.writeup), encoding="utf-8")
-    print(f"Stop: {run.stop_reason} · {run.steps} steps · {run.tool_calls} tool calls · "
+    print(f"Stop: {run.stop_reason} · {run.steps} steps · {run.tool_calls} tool calls ({run.tool_errors} errors) · "
           f"{run.usage.input_tokens:,} in / {run.usage.output_tokens:,} out tokens · "
           f"${run.cost_usd:.5f}")
     return 0 if run.writeup else 1

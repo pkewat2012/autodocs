@@ -7,6 +7,10 @@ from dataclasses import dataclass
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
 
+class ToolError(Exception):
+    """An expected tool failure; its message goes back to the model."""
+
+
 class StrictArgs(BaseModel):
     """Base for tool arguments: no extra fields, no silent type coercion."""
 
@@ -24,14 +28,12 @@ class Tool:
 
     @classmethod
     def from_function(cls, function: Callable) -> "Tool":
-        """Type hints become the schema, the docstring the description."""
         fields = {}
         for name, param in inspect.signature(function).parameters.items():
             if param.annotation is inspect.Parameter.empty:
                 raise TypeError(f"{function.__name__}: argument '{name}' needs a type hint")
             default = ... if param.default is inspect.Parameter.empty else param.default
             fields[name] = (param.annotation, default)
-
         args_model = create_model(f"{function.__name__}_args", __base__=StrictArgs, **fields)
         description = inspect.getdoc(function)
         if not description:
@@ -49,4 +51,35 @@ def run_tool(tools: dict[str, Tool], name: str, args: dict) -> dict:
     except ValidationError as exc:
         problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
         return {"error": f"invalid arguments for {name}: {'; '.join(problems)}"}
-    return {"result": tool.function(**valid.model_dump())}
+    try:
+        return {"result": tool.function(**valid.model_dump())}
+    except ToolError as exc:
+        return {"error": str(exc)}
+    except Exception as exc:
+        return {"error": f"{name} failed: {type(exc).__name__}: {exc}"}
+
+class FailureInjector:
+    """Decide which tool calls to fail on purpose."""
+
+    def __init__(self, setting: str = ""):
+        self.every = setting.strip().lower() == "every"
+        self.numbers = {int(n) for n in setting.split(",") if n.strip().isdigit()}
+        self.count = 0
+
+    def should_fail(self) -> bool:
+        self.count += 1
+        return self.every or self.count in self.numbers
+    
+if __name__ == "__main__":
+    def read_note(name: str) -> str:
+        """Return one note by name."""
+        raise ToolError(f"{name} is not a file in this repository")
+
+    def divide(total: int, parts: int) -> float:
+        """Divide a total into parts."""
+        return total / parts
+
+    tools = {f.__name__: Tool.from_function(f) for f in (read_note, divide)}
+    print(run_tool(tools, "read_note", {"name": "missing.py"}))
+    print(run_tool(tools, "divide", {"total": 10, "parts": 0}))
+    print(run_tool(tools, "divide", {"total": 10, "parts": 4}))

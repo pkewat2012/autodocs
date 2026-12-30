@@ -58,7 +58,18 @@ def run_tool(tools: dict[str, Tool], name: str, args: dict) -> dict:
     except Exception as exc:
         return {"error": f"{name} failed: {type(exc).__name__}: {exc}"}
 
+class FailureInjector:
+    """Decide which tool calls to fail on purpose."""
 
+    def __init__(self, setting: str = ""):
+        self.every = setting.strip().lower() == "every"
+        self.numbers = {int(n) for n in setting.split(",") if n.strip().isdigit()}
+        self.count = 0
+
+    def should_fail(self) -> bool:
+        self.count += 1
+        return self.every or self.count in self.numbers
+    
 if __name__ == "__main__":
     def read_note(name: str) -> str:
         """Return one note by name."""

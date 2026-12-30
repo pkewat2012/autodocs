@@ -7,7 +7,7 @@ import stat
 import subprocess
 from pathlib import Path
 
-from tools import Tool
+from tools import Tool, ToolError
 
 MAX_DIFF_CHARS = 60_000
 MAX_LINES_PER_READ = 300
@@ -26,7 +26,7 @@ class Workspace:
         root = root.resolve()
         self.branch, self.base, self.root = branch, base, root
         if root.exists():
-            shutil.rmtree(root, onerror=remove_readonly)
+            shutil.rmtree(root, onexc=remove_readonly)
         root.parent.mkdir(parents=True, exist_ok=True)
         self.git("clone", "--quiet", "--branch", branch, str(Path(source_repo).resolve()),
                  str(root), cwd=root.parent)
@@ -95,7 +95,14 @@ def make_repo_tools(workspace: Workspace) -> list[Tool]:
         """Return the branch's full diff against the base branch. Call this first."""
         diff = workspace.git("diff", f"{workspace.base}...HEAD")
         if len(diff) > MAX_DIFF_CHARS:
-            return diff[:MAX_DIFF_CHARS] + f"\n[diff cut at {MAX_DIFF_CHARS} characters]"
+            diff = diff[:MAX_DIFF_CHARS] + f"\n[diff cut at {MAX_DIFF_CHARS} characters]"
+        broken = [
+            f"{path} ({problem})"
+            for path in workspace.changed_files()
+            if (problem := parse_problem(workspace.resolve(path)))
+        ]
+        if broken:
+            diff += "\n[NOTE: these changed files do not parse: " + "; ".join(broken) + "]"
         return diff
 
     def open_file(path: str, start_line: int = 1, end_line: int = 200) -> str:
@@ -103,21 +110,24 @@ def make_repo_tools(workspace: Workspace) -> list[Tool]:
         Use it to read code the diff calls but does not show."""
         full = workspace.resolve(path)
         if full is None:
-            return f"error: {path} is not a file in this repository"
+            raise ToolError(f"{path} is not a file in this repository")
         lines = full.read_text(encoding="utf-8").splitlines()
         start = max(start_line, 1)
         end = min(end_line, start + MAX_LINES_PER_READ - 1, len(lines))
         numbered = [f"{n:5d} {lines[n - 1]}" for n in range(start, end + 1)]
-        return f"{path} lines {start}-{end} of {len(lines)}\n" + "\n".join(numbered)
+        header = f"{path} lines {start}-{end} of {len(lines)}"
+        if problem := parse_problem(full):
+            header += f" [NOTE: this file does not parse: {problem}]"
+        return header + "\n" + "\n".join(numbered)
 
     def write_docstring(path: str, function_name: str, docstring: str) -> str:
         """Replace or add a function's docstring in a file changed on this branch ('Class.method').
         Pass one or two plain sentences; only when the docstring is missing or wrong."""
         if path not in workspace.changed_files():
-            return f"error: {path} is not changed on this branch; only changed files are edited"
+            raise ToolError(f"{path} is not changed on this branch")
         full = workspace.resolve(path)
         if full is None:
-            return f"error: {path} is not a file in this repository"
+            raise ToolError(f"{path} is not a file in this repository")
         source = full.read_text(encoding="utf-8")
         try:
             tree = ast.parse(source)
@@ -136,6 +146,15 @@ def make_repo_tools(workspace: Workspace) -> list[Tool]:
 
     return [Tool.from_function(f) for f in (read_diff, open_file, write_docstring)]
 
+def parse_problem(path: Path | None) -> str | None:
+    """Return 'line N: message' if a Python file does not parse, else None."""
+    if path is None or path.suffix != ".py":
+        return None
+    try:
+        ast.parse(path.read_text(encoding="utf-8"))
+    except SyntaxError as exc:
+        return f"line {exc.lineno}: {exc.msg}"
+    return None
 
 def walk_functions(nodes: list, prefix: str = ""):
     """Yield (qualified name, node) for every function, including class methods."""
